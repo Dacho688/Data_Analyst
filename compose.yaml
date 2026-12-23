@@ -1,0 +1,10 @@
+services:
+  app:
+    build: .
+    ports:
+      - "7860:7860"
+    env_file:
+      - .env
+    volumes:
+      - ./workspace/shared_data:/app/workspace/shared_data:ro
+    restart: unless-stopped

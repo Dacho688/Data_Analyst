@@ -1,8 +1,0 @@
-transformers == 4.43.3
-huggingface_hub == 0.34.4
-pandas
-numpy
-matplotlib
-seaborn
-scikit-learn
-scipy
