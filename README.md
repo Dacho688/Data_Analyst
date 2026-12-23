@@ -97,7 +97,8 @@ All tools are dynamically bound to the active user's session workspace (`workspa
 
 | Tool Name | Description | Access Scope |
 | :--- | :--- | :--- |
-| `profile_dataset` | Inspects row count, column types, null percentages, and sample rows via DuckDB | Read-only (`data/`, `shared/`) || `run_sql` | Executes read-only `SELECT`, `WITH`, `DESCRIBE`, or `SUMMARIZE` queries over files | Read-only (`data/`, `shared/`) |
+| `profile_dataset` | Inspects row count, column types, null percentages, and sample rows via DuckDB | Read-only (`data/`, `shared/`) |
+| `run_sql` | Executes read-only `SELECT`, `WITH`, `DESCRIBE`, or `SUMMARIZE` queries over files | Read-only (`data/`, `shared/`) |
 | `list_workspace` | Displays a folder and file tree up to `max_depth` | Read-only (`workspace/`, `shared/`) |
 | `read_file` | Reads paginated UTF-8 text lines with line numbers | Read-only (`workspace/`, `shared/`) |
 | `write_file` | Creates or overwrites UTF-8 text files (`.md`, `.csv`, `.json`, `.py`) | Read/Write (session workspace only) |
