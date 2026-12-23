@@ -1,133 +1,207 @@
-import os
-import shutil
 import gradio as gr
-from transformers import ReactCodeAgent, HfEngine, Tool
-import pandas as pd
+from smolagents import CodeAgent, stream_to_gradio
+from pathlib import Path
+import shutil
+from agent.tools import SESSIONS_DIR, BASE_WORKSPACE
+from agent.core import init_agent
+import os
+import html
 
-from gradio import Chatbot
-from streaming import stream_to_gradio
-from huggingface_hub import login
-from gradio.data_classes import FileData
 
-login(os.getenv("HUGGINGFACEHUB_API_TOKEN"))
+def upload_dataset(files: list[str] | None, session: Path | None):
+    if not files:
+        return "No files selected."
+    if not session:
+        return "Error: Active session not found."
 
-llm_engine = HfEngine("meta-llama/Llama-3.3-70B-Instruct")
+    data_dir = Path(session) / "data"
+    data_dir.mkdir(parents = True, exist_ok = True)
+    saved = []
+    for file_path in files:
+        src = Path(file_path)
+        dest = data_dir / src.name
+        shutil.copy2(src, dest)
+        saved.append(f"data/{src.name}")
+    return f"Uploaded: {', '.join(saved)}"
 
-agent = ReactCodeAgent(
-    tools=[],
-    llm_engine=llm_engine,
-    additional_authorized_imports=["numpy", "pandas", "matplotlib", "seaborn","scipy","sklearn"],
-    max_iterations=2,
-)
+def clear_file_explorer():
+    return gr.FileExplorer(root_dir=SESSIONS_DIR/ "_empty")
 
-base_prompt = """You are an expert full stack data analyst.
-You are given a data file and the data structure below.
-The data file is passed to you as the variable data_file, it is a pandas dataframe, you can use it directly.
-DO NOT try to load data_file, it is already a dataframe pre-loaded in your python interpreter!
-When plotting using matplotlib/seaborn save the figures to the (already existing) folder'./figures/': take care to clear 
-each figure with plt.clf() before doing another plot.
-When plotting make the plots as visually appealing as possible. Same with tables, charts, or anything else.
+def refresh_file_explorer(session: Path | None):
+    session_dir = Path(session)
+    session_dir.mkdir(parents=True, exist_ok=True)
+    
+    return gr.FileExplorer(
+        root_dir=str(session_dir),
+        glob="**/*",
+        interactive=True,
+    )
 
-Use the data file to answer the question or perform a task below.
+def on_select_files(selected_paths: str|list[str]):
+    if not selected_paths:
+        return gr.File(value=None, visible=False)
+    
+    # Filter out folders—only pass actual files to gr.File
+    files = [p for p in selected_paths if Path(p).is_file()]
+    
+    if not files:
+        return gr.File(value=None, visible=False)
+        
+    return gr.File(value=files, visible=True)
 
-Structure of the data:
-{structure_notes}
+#Main function
+def interact_with_agent(prompt: str, history: list[dict[str,any]|gr.ChatMessage], agent_state: CodeAgent, workspace_state: Path):
+    # Enforce required prompt
+    if not prompt.strip():
+        raise gr.Error("Please enter a prompt.")
 
-Question/Problem:
-"""
+    # Append user message to chat
+    history.append(gr.ChatMessage(role="user", content=prompt))
+    yield history, ""
 
-example_notes="""What is the survival rate by class?"""
+    agent = agent_state
 
-def get_images_in_directory(directory):
-    image_extensions = {'.png', '.jpg', '.jpeg', '.gif', '.bmp', '.tiff'}
+    step_num = 1
+    is_streaming_step = False
 
-    image_files = []
-    for root, dirs, files in os.walk(directory):
-        for file in files:
-            if os.path.splitext(file)[1].lower() in image_extensions:
-                image_files.append(os.path.join(root, file))
-    return image_files
+    charts_dir = workspace_state / "charts"
+    img_exts = (".png", ".jpg", ".jpeg")
+    all_exts = img_exts + (".html",)
 
-def interact_with_agent(file_input, additional_notes):
-    shutil.rmtree("./figures")
-    os.makedirs("./figures")
+    seen_files = {
+        str(charts_dir / f)
+        for f in os.listdir(charts_dir)
+        if f.lower().endswith(all_exts)
+    }
 
-    data_file = pd.read_csv(file_input)
-    data_structure_notes = f"""- Description (output of .describe()):
-    {data_file.describe()}
-    - Columns with dtypes:
-    {data_file.dtypes}"""
+    for msg in stream_to_gradio(
+        agent,
+        task=prompt,
+        reset_agent_memory=True,
+    ):
+        if isinstance(msg, str):  # Token-streamed markdown from stream_to_gradio
+            formatted_content = f"**Step {step_num}**\n\n{msg}"
 
-    prompt = base_prompt.format(structure_notes=data_structure_notes)
+            if not is_streaming_step:
+                history.append(gr.ChatMessage(role="assistant", content=formatted_content))
+                is_streaming_step = True
+            else:
+                history[-1].content = formatted_content
 
-    if additional_notes and len(additional_notes) > 0:
-        prompt += additional_notes
+        elif isinstance(msg, gr.ChatMessage):
+            history.append(msg)
 
-    messages = [gr.ChatMessage(role="user", content=additional_notes)]
-    yield messages + [
-        gr.ChatMessage(role="assistant", content="⏳ _Starting task..._")
-    ]
+            for f in sorted(os.listdir(charts_dir)):
+                if f.lower().endswith(all_exts):
+                    full_path = str(charts_dir / f)
+                    if full_path not in seen_files:
+                        seen_files.add(full_path)
 
-    plot_image_paths = {}
-    for msg in stream_to_gradio(agent, prompt, data_file=data_file):
-        messages.append(msg)
-        for image_path in get_images_in_directory("./figures"):
-            if image_path not in plot_image_paths:
-                image_message = gr.ChatMessage(
-                    role="assistant",
-                    content=FileData(path=image_path, mime_type="image/png"),
+                        if f.lower().endswith(img_exts):
+                            content = gr.Image(value=full_path, type="filepath")
+                        else:
+                            raw_html = Path(full_path).read_text(encoding="utf-8")
+                            iframe = (
+                                f'<iframe srcdoc="{html.escape(raw_html)}" '
+                                f'style="width:100%; height:500px; border:none;"></iframe>'
+                            )
+                            content = gr.HTML(iframe)
+
+                        history.append(
+                            gr.ChatMessage(
+                                role="assistant",
+                                content=content,
+                            )
+                        )
+
+            # Increment step_num only when the step finishes (after tokens were streamed)
+            if is_streaming_step:
+                step_num += 1
+                is_streaming_step = False
+
+        yield history, ""
+
+
+
+#Gradio blocks 
+with gr.Blocks(title="Data Analyst") as demo:
+    agent_state = gr.State()
+    workspace_state = gr.State()
+    with gr.Row():
+        with gr.Column(scale=1):
+            gr.Markdown("""# Data Analyst (ReAct Code Agent) 📊🤔 
+
+            ## Who am I?
+
+             An autonomous, session-isolated Business Intelligence and Data Analyst AI ReAct Code Agent.\
+             **ReAct (Reason + Act) Framework:** Though -> Action (Code) -> Observation -> Repeat
+             Built with **Llama (Llama-3.3-70B-Instruct)**, **smolagents (`CodeAgent`)**, **DuckDB**, and **Gradio**.\
+             Featuring real-time step streaming, interactive charts, multi-format reports, file downloads, and a session isolated workspace directory.
+
+            ## Instructions
+
+            1. Drop or upload one or more .csv, .json, or .parquet.
+            2. Ask a question or give it a task.
+            3. **Watch the AI Agent think, act, and observe until final answer.**
+            
+            **In order to limit inference costs for a demo app, max_iterations has been set to 10 and reset_agent_memory=True.**
+            """)
+        with gr.Column(scale=4):
+            chatbot = gr.Chatbot(
+                            label="Data Analyst Agent",
+                            type="messages",
+                            avatar_images=(
+                                None,
+                                "https://em-content.zobj.net/source/twitter/53/robot-face_1f916.png",
+                            ),
+                            height = 600
+                        )
+            with gr.Row():
+                file_input = gr.File(
+                    label="Upload Data Files (CSV, Parquet, or JSON Only)",
+                    type="filepath",  # Passes the local file path string to Python
+                    file_types=[".csv", ".parquet", ".json"],  # restrict extensions
+                    file_count="multiple",
+                    scale=2
                 )
-                plot_image_paths[image_path] = True
-                messages.append(image_message)
-        yield messages + [
-            gr.ChatMessage(role="assistant", content="⏳ _Still processing..._")
-        ]
-    yield messages
 
+                upload_status = gr.Textbox(label="Upload Status", interactive=False, scale=1)
 
-with gr.Blocks(
-    theme=gr.themes.Soft(
-        primary_hue=gr.themes.colors.blue,
-        secondary_hue=gr.themes.colors.yellow,
-    )
-) as demo:
-    gr.Markdown("""# Data Analyst (ReAct Code Agent) 📊🤔 
+                file_input.upload(
+                                fn=upload_dataset,
+                                inputs=[file_input, workspace_state],
+                                outputs=[upload_status],
+                            )
                 
-**Who am I?** 
-I'm your personal Data Analyst built on top of Llama-3.3-70B-Instruct model and the ReAct (Reasoning and Acting) framework.
-I break down the task step-by-step until I reach an answer/solution.
-Along the way I share my thoughts, actions (Python code blobs), and observations.
-I come packed with pandas, numpy, sklearn, matplotlib, seaborn, and more!
-                
-**Instructions**
-1. Drop or upload a `.csv` file below.
-2. Ask a question or give it a task.
-3. **Watch the AI Agent think, act, and observe until final answer.
-4. **Please note that this is only a demo and thus max_iterations has been set to 2 in order to limit inference costs.
-\n**For an example, click on the example at the bottom of page to auto populate.**""")
+                textbox = gr.Textbox(
+                    label="Question/Task",
+                    placeholder="Ask a question or give a task...",
+                    scale=3,
+                )
 
-    file_input = gr.File(label="Drop/upload a .csv file to analyze")
-    text_input = gr.Textbox(
-        label="Ask a question or give it a task."
-    )
-    submit = gr.Button("Run", variant="primary")
-    gr.Examples(
-        examples=[["./example/titanic.csv", example_notes]],
-        inputs=[file_input, text_input],
-        cache_examples=False,
-        label='Click on an example below.'
-    )
-    chatbot = gr.Chatbot(
-        label="Data Analyst Agent",
-        type="messages",
-        avatar_images=(
-            None,
-            "https://em-content.zobj.net/source/twitter/53/robot-face_1f916.png",
-        ),
-        height = 1000
-    )
+            with gr.Row():
+                session_files = gr.FileExplorer(label="Agent Workspace Directory (Check boxes to download files.)", root_dir=SESSIONS_DIR/ "_empty", interactive=True)
 
-    submit.click(interact_with_agent, [file_input, text_input], [chatbot])
+                # Renders a clean list with a download link next to every selected file
+                download_list = gr.File(label="Selected Files", interactive=False, visible=False)
+
+            session_files.change(
+                fn=on_select_files,
+                inputs=session_files,
+                outputs=download_list
+            )
+            
+            submit_btn = gr.Button("Run Agent", variant="primary")
+
+            # Wire both Enter key and Submit button
+            textbox.submit(interact_with_agent, [textbox, chatbot, agent_state, workspace_state], [chatbot, textbox]
+                        ).then(fn=clear_file_explorer, outputs=session_files
+                                ).then(fn=refresh_file_explorer,inputs=workspace_state, outputs=session_files)
+            submit_btn.click(interact_with_agent, [textbox, chatbot, agent_state, workspace_state], [chatbot, textbox]
+                            ).then(fn=clear_file_explorer, outputs=session_files
+                                    ).then(fn=refresh_file_explorer, inputs=workspace_state,outputs=session_files)
+
+            demo.load(fn=init_agent, outputs = [workspace_state, agent_state]).then(fn=refresh_file_explorer, inputs=workspace_state, outputs=session_files)
 
 if __name__ == "__main__":
-    demo.launch()
+    demo.launch(server_name="0.0.0.0", allowed_paths=[str(BASE_WORKSPACE)])
