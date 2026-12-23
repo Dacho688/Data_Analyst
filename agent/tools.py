@@ -6,6 +6,7 @@ from pathlib import Path
 import duckdb
 from smolagents import tool
 import pandas as pd
+import re
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 BASE_WORKSPACE = (PROJECT_ROOT / "workspace").resolve()
@@ -105,8 +106,7 @@ def create_workspace_tools(workspace_dir: Path) -> list:
 
         Args:
             query: Read-only SELECT, WITH, DESCRIBE, or SUMMARIZE SQL query (e.g., "SELECT * FROM 'data.csv';" or "SELECT * FROM read_csv('data.csv', delim = ',', header = true);").
-              Returns a pandas dataframe.
-            max_rows: Maximum number of rows to display (1 to 200).
+              Returns a pandas dataframe. 
         """
         stripped = query.strip().lstrip("(").upper()
         if not (
@@ -139,8 +139,14 @@ def create_workspace_tools(workspace_dir: Path) -> list:
                 ws_sql = workspace.as_posix().replace("'", "''")
                 shared_sql = SHARED_DATA_DIR.as_posix().replace("'", "''")
                 con.execute(f"SET file_search_path = '{ws_sql},{shared_sql}'")
-                df = con.execute(query).fetchdf()
+                # Rewrite 'shared/...' or "shared/..." to the real disk path
+                resolved_query = re.sub(
+                    r"""(['"])shared[/\\]""",
+                    lambda m: f"{m.group(1)}{shared_sql}/",
+                    query,
+                )
 
+                df = con.execute(resolved_query).fetchdf()
             if df.empty:
                 return "(Query returned 0 rows)"
             else:
