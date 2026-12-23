@@ -5,7 +5,6 @@ __pycache__
 *.py[cod]
 .git
 workspace/sessions/*
-workspace/shared_data/*
 .env*
 compose.yaml
 Dockerfile
