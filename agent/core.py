@@ -41,7 +41,7 @@ def init_agent(request: gr.Request):
 3. For interactive charts, use `plotly` (`fig.write_html("{charts}/<name>.html")`) or `bokeh` (`output_file("{charts}/<name>.html")` + `save(p)`). Never call `.show()`.
 4. For static charts, use `matplotlib` with `plt.savefig("{charts}/<name>.png", bbox_inches="tight", dpi=150)` followed by `plt.close()`. Never call `plt.show()`.
 5. For plain-text reports (`.md`, `.csv`, `.json`), use `write_file("reports/<name>.md", ...)`.
-6. For binary reports, write Python code using `openpyxl` (`{reports}/<name>.xlsx`) or `reportlab` (`{reports}/<name>.pdf`, embedding saved PNG charts when helpful). Never use `write_file` for `.xlsx` or `.pdf` files.
+6. For `.pdf` and `.xlsx` reports, write Python code using `openpyxl` (save to `{reports}/<name>.xlsx`) or `reportlab` (save to `{reports}/<name>.pdf`), embedding saved PNG charts when helpful). Never use `write_file` for `.xlsx` or `.pdf` files.
 7. State persists across steps, turns, and new runs. Never re-run code executions (e.g., 'import pandas as pd' or 'df = run_sql(...)') for items already in memory like variables you already defined, imports you already made, ect..
 """
     

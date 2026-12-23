@@ -166,12 +166,6 @@ with gr.Blocks(title="Data Analyst") as demo:
                 )
 
                 upload_status = gr.Textbox(label="Upload Status", interactive=False, scale=1)
-
-                file_input.upload(
-                                fn=upload_dataset,
-                                inputs=[file_input, workspace_state],
-                                outputs=[upload_status],
-                            )
                 
                 textbox = gr.Textbox(
                     label="Question/Task",
@@ -190,6 +184,12 @@ with gr.Blocks(title="Data Analyst") as demo:
                 inputs=session_files,
                 outputs=download_list
             )
+            file_input.upload(
+                    fn=upload_dataset,
+                    inputs=[file_input, workspace_state],
+                    outputs=[upload_status],
+                    ).then(fn=clear_file_explorer, outputs=session_files
+                    ).then(fn=refresh_file_explorer,inputs=workspace_state, outputs=session_files)
             
             submit_btn = gr.Button("Run Agent", variant="primary")
 
