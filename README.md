@@ -5,8 +5,8 @@ colorFrom: yellow
 colorTo: blue
 sdk: docker
 pinned: true
-license: MIT License
-short_description: An autonomous, session-isolated Business Intelligence and Data Analyst AI agent built with Llama (Llama-3.3-70B-Instruct)
+license: mit
+short_description: An autonomous, session-isolated Business Intelligence and Data Analyst AI agent.
 ---
 ###### The above yaml frontmatter is required for Hugging Face (HF) Spaces and acts as the Space's configuration file. If you don't plan to deploy to a HF Space you can delete. See [HF Spaces Configuration Refrence](https://huggingface.co/docs/hub/en/spaces-config-reference "https://huggingface.co/docs/hub/en/spaces-config-reference") for more info. For a running agent demo: [Data Analyst](https://dkondic-data-analyst.hf.space/ "https://dkondic-data-analyst.hf.space/").
 
